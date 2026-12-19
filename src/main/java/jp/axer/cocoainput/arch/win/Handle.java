@@ -7,7 +7,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.WString;
 
 public interface Handle extends Library{
-	Handle INSTANCE = (Handle)Native.loadLibrary("libwincocoainput", Handle.class);
+	Handle INSTANCE = Native.load("libwincocoainput", Handle.class);
 
 	void set_focus(int flag);
 	void initialize(
@@ -29,7 +29,7 @@ public interface Handle extends Library{
 	public static interface DoneCallback extends Callback {
 	    void invoke(WString str);
 	}
-	
+
 	public static interface RectCallback extends Callback{
 		int invoke(Pointer p);
 	}

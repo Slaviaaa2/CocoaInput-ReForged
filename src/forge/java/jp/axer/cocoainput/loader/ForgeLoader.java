@@ -3,39 +3,44 @@ package jp.axer.cocoainput.loader;
 import jp.axer.cocoainput.CocoaInput;
 import jp.axer.cocoainput.util.ModLogger;
 import jp.axer.cocoainput.util.FCConfig;
-import net.minecraftforge.client.event.ScreenOpenEvent;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.client.ConfigGuiHandler;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.ModLoadingContext;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.fml.loading.FMLPaths;
 
 @Mod("cocoainput")
 public class ForgeLoader {
 	private CocoaInput instance;
 
-	public ForgeLoader(){
-		FMLJavaModLoadingContext.get().getModEventBus().addListener(this::setup);
-		MinecraftForge.EVENT_BUS.register(this);
+	public ForgeLoader(IEventBus modEventBus, ModContainer modContainer){
+		modEventBus.addListener(this::setup);
+		NeoForge.EVENT_BUS.register(this);
+		IConfigScreenFactory configScreenFactory = (container, modListScreen) -> new FCConfig().getScreen(modListScreen);
+		modContainer.registerExtensionPoint(IConfigScreenFactory.class, configScreenFactory);
 
 	}
 
-	private void setup(final FMLCommonSetupEvent event) {
-			this.instance=new CocoaInput("MinecraftForge",ModList.get().getModFileById("cocoainput").getFile().getFilePath().toString());
-			ModLogger.log("Forge config setup");
+	private void setup(final FMLClientSetupEvent event) {
+			event.enqueueWork(() -> this.instance = new CocoaInput("NeoForge",
+				ModList.get().getModFileById("cocoainput").getFile().getFilePath().toString()));
 			ModLogger.log("Config path:"+FMLPaths.CONFIGDIR.get().resolve("cocoainput.json").toString());
 			FCConfig.init("cocoainput",FMLPaths.CONFIGDIR.get().resolve("cocoainput.json"), FCConfig.class);
-			ModLoadingContext.get().registerExtensionPoint(ConfigGuiHandler.ConfigGuiFactory.class, ()->new ConfigGuiHandler.ConfigGuiFactory((mc,modListScreen)->new FCConfig().getScreen(modListScreen)));
 			CocoaInput.config=new FCConfig();
 			ModLogger.log("ConfigPack:"+CocoaInput.config.isAdvancedPreeditDraw()+" "+CocoaInput.config.isNativeCharTyped());
 	}
 	@SubscribeEvent
-    public void didChangeGui(ScreenOpenEvent event) {
-		this.instance.distributeScreen(event.getScreen());
+    public void didChangeGui(ScreenEvent.Opening event) {
+		if (this.instance != null) this.instance.distributeScreen(event.getScreen());
+	}
+	@SubscribeEvent
+	public void didChangeGui(ScreenEvent.Closing event) {
+		if (this.instance != null) this.instance.distributeScreen(event.getScreen());
 	}
 }

@@ -1,0 +1,56 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.146'
+}
+version = mod_version
+group = maven_group
+base.archivesName = archives_base_name
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+sourceSets.main.java.srcDir 'src/forge/java'
+sourceSets.main.resources.srcDir 'src/forge/resources'
+neoForge {
+    version = neo_version
+    accessTransformers.from file('src/forge/resources/META-INF/accesstransformer.cfg')
+    mods { cocoainput { sourceSet(sourceSets.main) } }
+}
+def nativeDir = layout.buildDirectory.dir('native')
+def lib = nativeDir.get().file('x11/libx11cocoainput.so').asFile
+tasks.register('buildX11', Exec) {
+    inputs.dir 'libcocoainput/x11'
+    outputs.file lib
+    doFirst { lib.parentFile.mkdirs() }
+    workingDir 'libcocoainput/x11'
+    environment 'SOURCE_DATE_EPOCH', '0'
+    commandLine 'gcc', '-Wall', '-fPIC', '-shared', 'libx11cocoainput.c', 'logger.c', '-lX11', '-o', lib
+}
+tasks.register('testX11', Exec) {
+    dependsOn 'buildX11'
+    commandLine 'sh', '-ec', 'gcc tests/focus.c build/native/x11/libx11cocoainput.so -lX11 -o build/focus && timeout 10 build/focus'
+}
+check.dependsOn 'testX11'
+processResources {
+    dependsOn 'buildX11'
+    from nativeDir
+    inputs.property 'version', project.version
+    filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
+}
+tasks.register('sourceBundle', Zip) {
+    archiveFileName = 'cocoainput-source.zip'
+    from projectDir
+    include 'src/**', 'libcocoainput/**', 'tests/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', 'LICENSE', 'PORT.md', 'README.MD', 'project.json'
+}
+jar {
+    from(sourceBundle) { into 'META-INF' }
+    manifest.attributes('MixinConfigs': 'cocoainput.mixins.json')
+}
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+tasks.register('testComposition', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'CompositionProbe'
+    enableAssertions = true
+}
+check.dependsOn 'testComposition'

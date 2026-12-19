@@ -3,6 +3,7 @@
 //#include "internal.h"
 //#include "x11_platform.h"
 #include <stdio.h>
+#include <wchar.h>
 
 #include <X11/X.h>
 #include <X11/XKBlib.h>
@@ -18,7 +19,7 @@ typedef struct _GLFWwindowX11
 {
     Colormap        colormap;
     Window          handle;
-    //Window          parent;
+    Window          parent;
     XIC             ic;
 
     GLFWbool        overrideRedirect;
@@ -44,17 +45,15 @@ typedef struct _GLFWwindowX11
 } _GLFWwindowX11;
 
 
-void initialize(
+int initialize(
 	long waddr,
 	long xw,
-	int*(*c_draw)(int,int,int,short,int,char*,wchar_t*,int,int,int),
+	void (*c_draw)(int,int,int,short,int,char*,wchar_t*,int,int,int),
 	void(*c_done)(),
 	LogFunction log,
 	LogFunction error,
 	LogFunction debug
 	);
 
-
-
-
 void set_focus(int flag);
+void set_cursor_position(int x, int y);

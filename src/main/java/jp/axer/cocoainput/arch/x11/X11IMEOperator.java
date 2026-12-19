@@ -9,37 +9,39 @@ public class X11IMEOperator implements IMEOperator {
 	public X11IMEOperator(IMEReceiver op) {
 		this.owner=op;
 	}
-	
+
 	@Override
 	public void discardMarkedText() {
-		// TODO Auto-generated method stub
-
+		if (focus) {
+			owner.insertText("", 0, 0);
+		}
 	}
 
 	@Override
 	public void removeInstance() {
-		// TODO Auto-generated method stub
-
+		setFocused(false);
 	}
 
 	@Override
 	public void setFocused(boolean arg0) {
-		// TODO Auto-generated method stub
 		if(arg0==focus) {
 			return ;
 		}
 		focus=arg0;
-		Logger.log("setFocusedCalled "+ arg0);
 		if(arg0) {
+			if (X11Controller.focusedOperator != null && X11Controller.focusedOperator != this) {
+				X11Controller.focusedOperator.setFocused(false);
+			}
+			owner.beginInput();
 			X11Controller.focusedOperator=this;
+			X11Controller.updateCursorLocation(owner);
 			Handle.INSTANCE.set_focus(1);
 		}
 		else {
 			if(X11Controller.focusedOperator==this) {
-				owner.insertText("", 0, 0);
-				X11Controller.focusedOperator=null;
+				X11Controller.focusedOperator = null;
 				Handle.INSTANCE.set_focus(0);
-				X11Controller.setupKeyboardEvent();
+				owner.cancelComposition();
 			}
 		}
 

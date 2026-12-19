@@ -23,10 +23,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 
 public class CocoaInput {
-	private static CocoaInputController controller;
+	private static CocoaInputController controller = new DummyController();
 	private static String zipsource;
 	public static ConfigPack config = ConfigPack.defaultConfig;
-	
+
 	public CocoaInput(String loader, String zipfile) {
 		ModLogger.log("Modloader:" + loader);
 		CocoaInput.zipsource = zipfile;
@@ -36,14 +36,19 @@ public class CocoaInput {
 			} else if (Platform.isWindows()) {
 				CocoaInput.applyController(new WinController());
 			} else if (Platform.isX11()) {
-				CocoaInput.applyController(new X11Controller());
+				try {
+                    CocoaInput.applyController(new X11Controller());
+                } catch (IOException error) {
+                    ModLogger.log("X11 input context unavailable. Using Minecraft keyboard input.");
+                    CocoaInput.applyController(new DummyController());
+                }
 			} else {
 				ModLogger.log("CocoaInput cannot find appropriate Controller in running OS.");
 				CocoaInput.applyController(new DummyController());
 			}
 			ModLogger.log("CocoaInput has been initialized.");
-		} catch (Exception e) {
-			e.printStackTrace();
+		} catch (Exception | LinkageError e) {
+			ModLogger.error("IME initialization failed, using Minecraft input: " + e);
 		}
 	}
 
@@ -79,9 +84,10 @@ public class CocoaInput {
 				libFile = ClassLoader.getSystemResourceAsStream(libraryPath);
 			}
 		}
-		File nativeDir = new File(Minecraft.getInstance().gameDirectory.getAbsolutePath().concat("/native"));
-		File copyLibFile = new File(
-				Minecraft.getInstance().gameDirectory.getAbsolutePath().concat("/native/" + libraryName));
+		Minecraft mc = Minecraft.getInstance();
+		String nativeDirString = mc.gameDirectory.getAbsolutePath().concat("/native");
+		File nativeDir = new File(nativeDirString);
+		File copyLibFile = new File(nativeDirString.concat("/" + libraryName));
 		try {
 			nativeDir.mkdir();
 			FileOutputStream fos = new FileOutputStream(copyLibFile);

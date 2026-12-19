@@ -7,7 +7,8 @@ import jp.axer.cocoainput.plugin.IMEReceiver;
 import jp.axer.cocoainput.util.ModLogger;
 import jp.axer.cocoainput.util.Rect;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.network.chat.TextComponent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.Util;
 
 public class EditBoxWrapper extends IMEReceiver {
     private IMEOperator myIME;
@@ -24,17 +25,12 @@ public class EditBoxWrapper extends IMEReceiver {
     }
 
     public void setFocused(boolean newParam) {
-    	owner.setFormatter( ((abc,def) -> new TextComponent(abc).getVisualOrderText()     ));
+        owner.setFormatter( ((abc,def) -> Component.literal(abc).getVisualOrderText()     ));
         myIME.setFocused(newParam);
     }
 
-
-    public void updateCursorCounter() {
-        if (cursorVisible) owner.frame++;
-    }
-
     protected void setText(String text) {
-    	owner.value=text;
+        owner.setValue(text);
     }
 
 	protected String getText() {
@@ -42,7 +38,8 @@ public class EditBoxWrapper extends IMEReceiver {
 	}
 
 	protected void setCursorInvisible() {
-		owner.frame=6;
+        //(Util.getMillis() - this.focusedTime) / 300L % 2L == 0L ... true is drawing cursor
+        owner.focusedTime = (long)(Util.getMillis() / 300) * 300 - 1;
 	}
 
 	protected int getCursorPos() {
@@ -50,7 +47,7 @@ public class EditBoxWrapper extends IMEReceiver {
 	}
 
 	protected void setCursorPos(int p) {
-		owner.moveCursorTo(p);
+		owner.moveCursorTo(p, true);
 	}
 
 	protected void setSelectionPos(int p) {
@@ -61,8 +58,8 @@ public class EditBoxWrapper extends IMEReceiver {
     @Override
     public Rect getRect() {
         return new Rect(//{x,y}
-                (owner.font.width(owner.getValue().substring(0, originalCursorPosition)) + (owner.bordered ? owner.x + 4 : owner.x)),
-                (owner.font.lineHeight + (owner.bordered ? owner.y + (owner.getHeight() - 8) / 2 : owner.y)),
+                (owner.font.width(owner.getValue().substring(0, Math.clamp(originalCursorPosition, 0, owner.getValue().length()))) + (owner.bordered ? owner.getX() + 4 : owner.getX())),
+                (owner.font.lineHeight + (owner.bordered ? owner.getY() + (owner.getHeight() - 8) / 2 : owner.getY())),
                 owner.getWidth(),
                 owner.getHeight()
 
@@ -70,8 +67,7 @@ public class EditBoxWrapper extends IMEReceiver {
     }
 
 	protected void notifyParent(String text) {
-		// TODO 自動生成されたメソッド・スタブ
-    	owner.onValueChange(text);
+        owner.onValueChange(text);
 
 	}
 

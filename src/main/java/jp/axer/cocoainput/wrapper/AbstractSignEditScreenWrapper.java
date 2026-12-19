@@ -8,34 +8,33 @@ import jp.axer.cocoainput.util.Rect;
 import jp.axer.cocoainput.util.WrapperUtil;
 import net.minecraft.world.level.block.StandingSignBlock;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.screens.inventory.SignEditScreen;
-import net.minecraft.network.chat.TextComponent;
+import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 
-public class SignEditScreenWrapper extends IMEReceiver {
-    private SignEditScreen owner;
+public class AbstractSignEditScreenWrapper extends IMEReceiver {
+    private AbstractSignEditScreen owner;
     private IMEOperator myIME;
 
 
-    public SignEditScreenWrapper(SignEditScreen field) {
-        ModLogger.debug("SignEditScreen init: " + field.hashCode());
+    public AbstractSignEditScreenWrapper(AbstractSignEditScreen field) {
+        ModLogger.debug("AbstractSignEditScreen init: " + field.hashCode());
         owner = field;
         myIME = CocoaInput.getController().generateIMEOperator(this);
         myIME.setFocused(true);
     }
 
     protected void setText(String text) {
-    	owner.sign.setMessage(owner.line,new TextComponent(text));
-    	String [] util = owner.messages;
-    	util[owner.line]=text;
+        owner.setMessage(text);
+        String [] util = owner.messages;
+        util[owner.line]=text;
     }
 
 	protected String getText() {
-		return owner.sign.getMessage(owner.line,false).getString();
+		return owner.messages[owner.line];
 	}
 
 	protected void setCursorInvisible() {
 		owner.frame=6;
-	} //TODO
+	}
 
 	protected int getCursorPos() {
 		return owner.signField.getCursorPos();
@@ -64,7 +63,7 @@ public class SignEditScreenWrapper extends IMEReceiver {
             y += 30;
         }
         return new Rect(
-        		owner.width/2+fontRendererObj.width(owner.sign.getMessage(owner.line,false).toString().substring(0, originalCursorPosition))/2,
+            owner.width/2+fontRendererObj.width(getText().substring(0, originalCursorPosition))/2,
 //                owner.width / 2 + fontRendererObj.width(owner.sign.getMessage(owner.line,false).getString()) / 2,
                 y,
                 0,

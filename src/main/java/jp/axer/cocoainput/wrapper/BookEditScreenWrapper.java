@@ -14,25 +14,27 @@ import net.minecraft.client.gui.screens.inventory.BookEditScreen;
 import net.minecraft.client.StringSplitter;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.ComponentContents;
 
 public class BookEditScreenWrapper extends IMEReceiver {
     private IMEOperator myIME;
     private BookEditScreen owner;
 
     public BookEditScreenWrapper(BookEditScreen field) {
-        ModLogger.log("BookEditScreen init: " + field.hashCode());
+        ModLogger.debug("BookEditScreen init: " + field.hashCode());
+        this.allowTextDecoration = () -> !owner.isSigning;
         owner = field;
         myIME = CocoaInput.getController().generateIMEOperator(this);
         myIME.setFocused(true);
     }
 
     protected void setText(String text) {
-    	if(owner.isSigning) {
-    		owner.title=text;
-    	}
-    	else {
-    		owner.setCurrentPageText(text);
-    	}
+        if(owner.isSigning) {
+            owner.title=text;
+        }
+        else {
+            owner.setCurrentPageText(text);
+        }
     }
 
 	protected String getText() {
@@ -46,7 +48,7 @@ public class BookEditScreenWrapper extends IMEReceiver {
 
 	protected void setCursorInvisible() {
 		owner.frameTick=6;
-	} //TODO
+	}
 
 	protected int getCursorPos() {
 		if(owner.isSigning) {
@@ -86,7 +88,7 @@ public class BookEditScreenWrapper extends IMEReceiver {
         }
         if (owner.isSigning) {
             return new Rect(
-                    (fontRendererObj.width(owner.title.substring(0, originalCursorPosition)) / 2 + ((owner.width - 192) / 2) + 36 + (116 - 0) / 2),
+                    (fontRendererObj.width(owner.title.substring(0, Math.clamp(originalCursorPosition, 0, owner.title.length()))) / 2 + ((owner.width - 192) / 2) + 36 + (116 - 0) / 2),
                     (50 + fontRendererObj.lineHeight),
                     0,
                     0
@@ -95,14 +97,16 @@ public class BookEditScreenWrapper extends IMEReceiver {
             StringSplitter manager = fontRendererObj.getSplitter();
             List<FormattedText> lines = manager.splitLines(owner.getCurrentPageText(), 116, Style.EMPTY);
             final String[] lastLine = new String[1];
-            FormattedText.ContentConsumer acceptor = new FormattedText.ContentConsumer() {
+            FormattedText.ContentConsumer<ComponentContents> acceptor = new FormattedText.ContentConsumer<ComponentContents>() {
                 @Override
-                public Optional accept(String p_accept_1_) {
+                public Optional<ComponentContents> accept(String p_accept_1_) {
                     lastLine[0] = p_accept_1_;
                     return Optional.empty();
                 }
             };
-            lines.get(lines.size() - 1).visit(acceptor);
+            if (!lines.isEmpty()) {
+                lines.get(lines.size() - 1).visit(acceptor);
+            }
             return new Rect(
                     (((owner.width - 192) / 2) + 36 + fontRendererObj.width(lastLine[0])),
                     (34 + lines.size() * fontRendererObj.lineHeight),
