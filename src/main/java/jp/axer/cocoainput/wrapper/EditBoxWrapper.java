@@ -3,6 +3,7 @@ package jp.axer.cocoainput.wrapper;
 
 import jp.axer.cocoainput.CocoaInput;
 import jp.axer.cocoainput.plugin.IMEOperator;
+import jp.axer.cocoainput.plugin.EmiInput;
 import jp.axer.cocoainput.plugin.IMEReceiver;
 import jp.axer.cocoainput.util.ModLogger;
 import jp.axer.cocoainput.util.Rect;
@@ -17,6 +18,8 @@ public class EditBoxWrapper extends IMEReceiver {
     public EditBoxWrapper(EditBox field) {
         ModLogger.debug("EditBox init: " + field.hashCode());
         owner = field;
+        // EMI parses the actual field contents as a query, including formatting codes.
+        if (field instanceof EmiInput) allowTextDecoration = () -> false;
         myIME = CocoaInput.getController().generateIMEOperator(this);
     }
 
@@ -25,8 +28,45 @@ public class EditBoxWrapper extends IMEReceiver {
     }
 
     public void setFocused(boolean newParam) {
-        owner.setFormatter( ((abc,def) -> Component.literal(abc).getVisualOrderText()     ));
+        if (owner instanceof EmiInput search) {
+            if (!newParam) search.cocoainput$setComposing(false);
+        } else {
+            owner.setFormatter((text, offset) -> Component.literal(text).getVisualOrderText());
+        }
         myIME.setFocused(newParam);
+    }
+
+    @Override
+    public void setMarkedText(String text, int caret, int length, int start, int end) {
+        if (owner instanceof EmiInput search) {
+            if (text.isEmpty()) {
+                cancelComposition();
+                return;
+            }
+            search.cocoainput$setComposing(true);
+        }
+        super.setMarkedText(text, caret, length, start, end);
+    }
+
+    @Override
+    public void insertText(String text, int start, int length) {
+        if (owner instanceof EmiInput search) search.cocoainput$setComposing(false);
+        super.insertText(text, start, length);
+    }
+
+    @Override
+    protected void insertTextNative(String text) {
+        if (owner instanceof EmiInput) {
+            if (!text.isEmpty()) owner.insertText(text);
+        } else {
+            super.insertTextNative(text);
+        }
+    }
+
+    @Override
+    protected void insertTextEmurated(String text) {
+        if (owner instanceof EmiInput) insertTextNative(text);
+        else super.insertTextEmurated(text);
     }
 
     protected void setText(String text) {
