@@ -32,13 +32,8 @@ processResources {
     inputs.property 'version', project.version
     filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
 }
-tasks.register('sourceBundle', Zip) {
-    archiveFileName = 'cocoainput-source.zip'
-    from projectDir
-    include 'src/**', 'libcocoainput/**', 'tests/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', 'LICENSE', 'README.md'
-}
 jar {
-    from(sourceBundle) { into 'META-INF' }
+    from('LICENSE') { into 'META-INF' }
     manifest.attributes('MixinConfigs': 'cocoainput.mixins.json')
 }
 tasks.withType(AbstractArchiveTask).configureEach {

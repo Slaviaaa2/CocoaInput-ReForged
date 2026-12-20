@@ -23,7 +23,7 @@ Requires **JDK 21**, **GCC**, and **libX11 development headers** on Linux x86-64
 ./gradlew build
 ```
 
-The output jar is written to `build/libs/CocoaInput-1.21.1-neoforge-<version>.jar` (with `META-INF/cocoainput-source.zip` bundled).
+The output jar is written to `build/libs/CocoaInput-1.21.1-neoforge-<version>.jar` (with `META-INF/LICENSE` bundled; full source is available in this repository and release archives).
 
 ### Native Libraries
 
