@@ -1,24 +1,24 @@
-
 package jp.axer.cocoainput.wrapper;
 
 import jp.axer.cocoainput.CocoaInput;
-import jp.axer.cocoainput.plugin.IMEOperator;
 import jp.axer.cocoainput.plugin.EmiInput;
+import jp.axer.cocoainput.plugin.IMEOperator;
 import jp.axer.cocoainput.plugin.IMEReceiver;
 import jp.axer.cocoainput.util.ModLogger;
+import jp.axer.cocoainput.util.PreeditCharSequence;
 import jp.axer.cocoainput.util.Rect;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.network.chat.Component;
 import net.minecraft.Util;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.util.FormattedCharSequence;
 
 public class EditBoxWrapper extends IMEReceiver {
-    private IMEOperator myIME;
-    private EditBox owner;
+    private final IMEOperator myIME;
+    private final EditBox owner;
 
     public EditBoxWrapper(EditBox field) {
         ModLogger.debug("EditBox init: " + field.hashCode());
         owner = field;
-        // EMI parses the actual field contents as a query, including formatting codes.
+        // EMI parses the actual field contents as a query; keep styling off there too.
         if (field instanceof EmiInput) allowTextDecoration = () -> false;
         myIME = CocoaInput.getController().generateIMEOperator(this);
     }
@@ -28,22 +28,31 @@ public class EditBoxWrapper extends IMEReceiver {
     }
 
     public void setFocused(boolean newParam) {
-        if (owner instanceof EmiInput search) {
-            if (!newParam) search.cocoainput$setComposing(false);
-        } else {
-            owner.setFormatter((text, offset) -> Component.literal(text).getVisualOrderText());
+        if (owner instanceof EmiInput search && !newParam) {
+            search.cocoainput$setComposing(false);
         }
         myIME.setFocused(newParam);
+    }
+
+    public FormattedCharSequence decorate(FormattedCharSequence sequence, int displayPos) {
+        if (!isComposing() || (allowTextDecoration != null && !allowTextDecoration.getAsBoolean())) {
+            return sequence;
+        }
+        return new PreeditCharSequence(
+            sequence,
+            displayPos,
+            getPreeditStart(),
+            getPreeditLength(),
+            getClauseStart(),
+            getClauseLength(),
+            isAdvancedPreeditDraw()
+        );
     }
 
     @Override
     public void setMarkedText(String text, int caret, int length, int start, int end) {
         if (owner instanceof EmiInput search) {
-            if (text.isEmpty()) {
-                cancelComposition();
-                return;
-            }
-            search.cocoainput$setComposing(true);
+            search.cocoainput$setComposing(!text.isEmpty());
         }
         super.setMarkedText(text, caret, length, start, end);
     }
@@ -55,61 +64,70 @@ public class EditBoxWrapper extends IMEReceiver {
     }
 
     @Override
+    public void cancelComposition() {
+        if (owner instanceof EmiInput search) search.cocoainput$setComposing(false);
+        super.cancelComposition();
+    }
+
+    @Override
     protected void insertTextNative(String text) {
-        if (owner instanceof EmiInput) {
-            if (!text.isEmpty()) owner.insertText(text);
-        } else {
+        if (!text.isEmpty() && owner.isFocused()) {
+            owner.insertText(text);
+        } else if (!text.isEmpty()) {
             super.insertTextNative(text);
         }
     }
 
     @Override
     protected void insertTextEmurated(String text) {
-        if (owner instanceof EmiInput) insertTextNative(text);
-        else super.insertTextEmurated(text);
+        insertTextNative(text);
     }
 
+    @Override
     protected void setText(String text) {
         owner.setValue(text);
     }
 
-	protected String getText() {
-		return owner.value;
-	}
+    @Override
+    protected String getText() {
+        return owner.value;
+    }
 
-	protected void setCursorInvisible() {
-        //(Util.getMillis() - this.focusedTime) / 300L % 2L == 0L ... true is drawing cursor
-        owner.focusedTime = (long)(Util.getMillis() / 300) * 300 - 1;
-	}
+    @Override
+    protected void setCursorInvisible() {
+        // (Util.getMillis() - this.focusedTime) / 300L % 2L == 0L ... true draws cursor
+        owner.focusedTime = (Util.getMillis() / 300L) * 300L - 1L;
+    }
 
-	protected int getCursorPos() {
-		return owner.getCursorPosition();
-	}
+    @Override
+    protected int getCursorPos() {
+        return owner.getCursorPosition();
+    }
 
-	protected void setCursorPos(int p) {
-		owner.moveCursorTo(p, true);
-	}
+    @Override
+    protected void setCursorPos(int p) {
+        owner.moveCursorTo(p, false);
+    }
 
-	protected void setSelectionPos(int p) {
-		owner.setHighlightPos(p);
-	}
-
+    @Override
+    protected void setSelectionPos(int p) {
+        owner.setHighlightPos(p);
+    }
 
     @Override
     public Rect getRect() {
-        return new Rect(//{x,y}
-                (owner.font.width(owner.getValue().substring(0, Math.clamp(originalCursorPosition, 0, owner.getValue().length()))) + (owner.bordered ? owner.getX() + 4 : owner.getX())),
-                (owner.font.lineHeight + (owner.bordered ? owner.getY() + (owner.getHeight() - 8) / 2 : owner.getY())),
-                owner.getWidth(),
-                owner.getHeight()
-
+        String value = owner.getValue();
+        int pos = Math.clamp(isComposing() ? originalCursorPosition : owner.getCursorPosition(), 0, value.length());
+        return new Rect(
+            owner.font.width(value.substring(0, pos)) + (owner.bordered ? owner.getX() + 4 : owner.getX()),
+            owner.font.lineHeight + (owner.bordered ? owner.getY() + (owner.getHeight() - 8) / 2 : owner.getY()),
+            owner.getWidth(),
+            owner.getHeight()
         );
     }
 
-	protected void notifyParent(String text) {
+    @Override
+    protected void notifyParent(String text) {
         owner.onValueChange(text);
-
-	}
-
-
+    }
 }

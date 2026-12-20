@@ -75,7 +75,11 @@ static DataManager* instance = nil;
                 
 - (void)unmarkText {
     [DataManager sharedManager].isBeforeActionSetMarkedText = YES;
+    BOOL hadPreedit = [DataManager sharedManager].hasPreeditText;
     [DataManager sharedManager].hasPreeditText = NO;
+    if (hadPreedit && [DataManager sharedManager].activeView != nil) {
+        [[DataManager sharedManager] activeView].insertText("", 0, 0);
+    }
     [self org_unmarkText];
 }
 
@@ -104,18 +108,22 @@ static DataManager* instance = nil;
 - (void)setMarkedText:(id)aString
         selectedRange:(NSRange)selectedRange
      replacementRange:(NSRange)replacementRange {
-    [DataManager sharedManager].hasPreeditText = YES;
-    NSString* debugText = aString;
-    const char* sentString;
+    NSString* marked = @"";
     if ([aString isKindOfClass:[NSAttributedString class]]) {
-        sentString = [[aString string] cStringUsingEncoding:NSUTF8StringEncoding];
-        debugText = [aString string];
-    } else {
-        sentString = [aString cStringUsingEncoding:NSUTF8StringEncoding];
+        marked = [aString string];
+    } else if ([aString isKindOfClass:[NSString class]]) {
+        marked = aString;
     }
-    CIDebug([NSString stringWithFormat:@"MarkedText changed:\"%@\"", [aString description]]);
-    [[DataManager sharedManager] activeView].setMarkedText(sentString, SPLIT_NSRANGE(selectedRange),
-                       SPLIT_NSRANGE(replacementRange));
+    self.hasPreeditText = [marked length] > 0;
+    const char* sentString = [marked UTF8String] ?: "";
+    CIDebug([NSString stringWithFormat:@"MarkedText changed:\"%@\"", marked]);
+    if ([DataManager sharedManager].activeView != nil) {
+        int selLoc = selectedRange.location == NSNotFound ? 0 : (int)selectedRange.location;
+        int selLen = selectedRange.location == NSNotFound ? 0 : (int)selectedRange.length;
+        int repLoc = replacementRange.location == NSNotFound ? 0 : (int)replacementRange.location;
+        int repLen = replacementRange.location == NSNotFound ? 0 : (int)replacementRange.length;
+        [[DataManager sharedManager] activeView].setMarkedText(sentString, selLoc, selLen, repLoc, repLen);
+    }
     [self org_setMarkedText:aString selectedRange:selectedRange replacementRange:replacementRange];
 }
 
@@ -134,7 +142,7 @@ static DataManager* instance = nil;
 }
 
 - (BOOL)hasMarkedText {
-    return NO;
+    return [DataManager sharedManager].hasPreeditText;
 }
 
 - (NSRange)selectedRange {
@@ -142,8 +150,9 @@ static DataManager* instance = nil;
 }
 
 - (NSRange)markedRange {
-    [[DataManager sharedManager] activeView].insertText("", 0, 0);
-    [self unmarkText];
+    if ([DataManager sharedManager].hasPreeditText) {
+        return NSMakeRange(0, 1);
+    }
     return NSMakeRange(NSNotFound, 0);
 }
 

@@ -1,4 +1,6 @@
 #include "libx11cocoainput.h"
+#include <stdlib.h>
+#include <string.h>
 
 void (*javaDone)();
 void (*javaDraw)(int,int,int,short,int,char*,wchar_t*,int,int,int);
@@ -18,7 +20,7 @@ int preeditCalet(XIC xic,XPointer clientData,XPointer data){
 	return 0;
 }
 int preeditStart(XIC xic,XPointer clientData,XPointer data){
-	return 0;
+	return -1;
 }
 int preeditDone(XIC xic,XPointer clientData,XPointer data){
 	if (javaDone) javaDone();
@@ -33,32 +35,64 @@ int preeditDraw(XIC xic,XPointer clientData,XPointer structptr){
 		int i=0;
 		int secondary_determined=0;
 		for(i=0;i!=structure->text->length;i++){
-			if(!secondary_determined && structure->text->feedback &&
-				structure->text->feedback[i]!=XIMUnderline){
+			XIMFeedback fb = structure->text->feedback ? structure->text->feedback[i] : 0;
+			int highlighted = (fb & (XIMReverse | XIMHighlight)) != 0;
+			if(!secondary_determined && highlighted){
 				secondary=i;
 				secondary_determined=1;
 			}
-			if(secondary_determined && (!structure->text->feedback ||
-				structure->text->feedback[i]==0 || structure->text->feedback[i]!=XIMUnderline)){
-				length++;
+			if(secondary_determined){
+				if(highlighted) length++;
+				else break;
 			}
-			else if(secondary_determined)break;
 		}
 	}
 
 	if(structure->text && javaDraw){
-		javaDraw(
-			structure->caret,
-			structure->chg_first,
-			structure->chg_length,
-			structure->text->length,
-			structure->text->encoding_is_wchar,
-			structure->text->encoding_is_wchar?"":structure->text->string.multi_byte,
-			structure->text->encoding_is_wchar?structure->text->string.wide_char:L"",
-			0,
-			secondary,
-			secondary+length
-		);
+		int textLen = structure->text->length > 0 ? structure->text->length : 0;
+		if(structure->text->encoding_is_wchar){
+			wchar_t* copy = (wchar_t*)calloc((size_t)textLen + 1, sizeof(wchar_t));
+			if(copy){
+				if(textLen > 0 && structure->text->string.wide_char){
+					memcpy(copy, structure->text->string.wide_char, (size_t)textLen * sizeof(wchar_t));
+				}
+				copy[textLen] = L'\0';
+				javaDraw(
+					structure->caret,
+					structure->chg_first,
+					structure->chg_length,
+					(short)textLen,
+					1,
+					"",
+					copy,
+					0,
+					secondary,
+					secondary+length
+				);
+				free(copy);
+			}
+		} else {
+			char* copy = (char*)calloc((size_t)textLen + 1, 1);
+			if(copy){
+				if(textLen > 0 && structure->text->string.multi_byte){
+					memcpy(copy, structure->text->string.multi_byte, (size_t)textLen);
+				}
+				copy[textLen] = '\0';
+				javaDraw(
+					structure->caret,
+					structure->chg_first,
+					structure->chg_length,
+					(short)textLen,
+					0,
+					copy,
+					L"",
+					0,
+					secondary,
+					secondary+length
+				);
+				free(copy);
+			}
+		}
 	}
 	else if (javaDraw) {
 		javaDraw(

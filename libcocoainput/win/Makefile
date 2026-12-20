@@ -1,8 +1,7 @@
-CC	= gcc.exe
-CFLAGS	= -Wall -fPIC
-FFLAGS	= 
+CC	?= x86_64-w64-mingw32-gcc
+CFLAGS	= -O2 -Wall
 OBJS	= libwincocoainput.o logger.o
-LIBS	= 
+LIBS	= -limm32 -luser32
 TARGET	= libwincocoainput.dll
 DISTDIR	= ../../src/main/resources/win/
 RM	= rm
@@ -14,10 +13,10 @@ install: $(TARGET)
 	$(CP) -f $(TARGET) $(DISTDIR)
 
 $(TARGET): $(OBJS)
-	$(CC) $(CFLAGS) $(FFLAGS) $(LIBS)  -shared -o $@ $(OBJS) -limm32
+	$(CC) $(CFLAGS) -shared -o $@ $(OBJS) $(LIBS)
 
 .c.o:
-	$(CC) $(CFLAGS) $(LIBS) -c $<
+	$(CC) $(CFLAGS) -c $<
 
 clean:
 	$(RM) -f $(TARGET) $(OBJS)

@@ -6,11 +6,9 @@ version = mod_version
 group = maven_group
 base.archivesName = archives_base_name
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-sourceSets.main.java.srcDir 'src/forge/java'
-sourceSets.main.resources.srcDir 'src/forge/resources'
 neoForge {
     version = neo_version
-    accessTransformers.from file('src/forge/resources/META-INF/accesstransformer.cfg')
+    accessTransformers.from file('src/main/resources/META-INF/accesstransformer.cfg')
     mods { cocoainput { sourceSet(sourceSets.main) } }
 }
 def nativeDir = layout.buildDirectory.dir('native')
@@ -37,7 +35,7 @@ processResources {
 tasks.register('sourceBundle', Zip) {
     archiveFileName = 'cocoainput-source.zip'
     from projectDir
-    include 'src/**', 'libcocoainput/**', 'tests/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', 'LICENSE', 'PORT.md', 'README.MD', 'project.json'
+    include 'src/**', 'libcocoainput/**', 'tests/**', 'gradle/**', 'gradlew*', '*.gradle', 'gradle.properties', 'LICENSE', 'README.md'
 }
 jar {
     from(sourceBundle) { into 'META-INF' }

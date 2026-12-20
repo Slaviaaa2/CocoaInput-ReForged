@@ -1,107 +1,231 @@
 package jp.axer.cocoainput.plugin;
 
 import java.util.function.BooleanSupplier;
-import org.jetbrains.annotations.Nullable;
 import jp.axer.cocoainput.CocoaInput;
-//import jp.axer.cocoainput.util.ModLogger;
-import jp.axer.cocoainput.util.PreeditFormatter;
 import jp.axer.cocoainput.util.Rect;
-import jp.axer.cocoainput.util.Tuple3;
+import jp.axer.cocoainput.util.TextSanitizer;
 import net.minecraft.client.Minecraft;
+import org.jetbrains.annotations.Nullable;
 
 public abstract class IMEReceiver {
-
 	private int length = 0;
+	private int clauseStart = 0;
+	private int clauseLength = 0;
+	private int caretOffset = 0;
+	private boolean internalUpdate = false;
+	private @Nullable String lastComposedSnapshot = null;
 	protected boolean cursorVisible = true;
 	private boolean preeditBegin = false;
 	protected int originalCursorPosition = 0;
 	protected @Nullable BooleanSupplier allowTextDecoration;
 
+	public boolean isComposing() {
+		return preeditBegin && length > 0;
+	}
+
+	public int getPreeditStart() {
+		return originalCursorPosition;
+	}
+
+	public int getPreeditLength() {
+		return length;
+	}
+
+	public int getClauseStart() {
+		return clauseStart;
+	}
+
+	public int getClauseLength() {
+		return clauseLength;
+	}
+
+	public int getCaretOffset() {
+		return caretOffset;
+	}
+
+	public boolean isInternalUpdate() {
+		return internalUpdate;
+	}
+
+	protected boolean allowNewlines() {
+		return false;
+	}
+
+	protected String filterCandidate(String prefix, String inserted, String suffix) {
+		return inserted;
+	}
+
+	protected void onCursorChanged() {
+	}
+
 	/** Capture the insertion point before an input method starts composing. */
 	public void beginInput() {
 		if (!preeditBegin) {
-			originalCursorPosition = this.getCursorPos();
+			String value = safeGetText();
+			originalCursorPosition = Math.clamp(getCursorPos(), 0, value.length());
 		}
 	}
 
-	private void replaceMarkedText(String text, int pos, int len) {
+	private String safeGetText() {
 		String value = getText();
-		originalCursorPosition = Math.clamp(pos, 0, value.length());
-		int end = Math.min(value.length(), originalCursorPosition + len);
-		setText(new StringBuilder(value).replace(originalCursorPosition, end, text).toString());
+		return value == null ? "" : value;
 	}
 
-	// Focus loss without a preedit must not rewrite the field or notify EMI.
+	private void setTextInternal(String text) {
+		boolean prev = internalUpdate;
+		internalUpdate = true;
+		try {
+			setText(text);
+		} finally {
+			internalUpdate = prev;
+		}
+	}
+
+	private void setCursorInternal(int pos) {
+		boolean prev = internalUpdate;
+		internalUpdate = true;
+		try {
+			String value = safeGetText();
+			int clamped = Math.clamp(pos, 0, value.length());
+			setCursorPos(clamped);
+			setSelectionPos(clamped);
+		} finally {
+			internalUpdate = prev;
+		}
+	}
+
+	private void clearState() {
+		preeditBegin = false;
+		length = 0;
+		clauseStart = 0;
+		clauseLength = 0;
+		caretOffset = 0;
+		lastComposedSnapshot = null;
+		cursorVisible = true;
+	}
+
+	private void syncWithExternalEdit(String value) {
+		if (preeditBegin && lastComposedSnapshot != null && !value.equals(lastComposedSnapshot)) {
+			clearState();
+			originalCursorPosition = Math.clamp(getCursorPos(), 0, value.length());
+		}
+	}
+
+	/** Replace [pos, pos + len) with plain text and return how many characters actually landed. */
+	private int replaceMarkedText(String text, int pos, int len) {
+		String value = safeGetText();
+		int start = Math.clamp(pos, 0, value.length());
+		int end = Math.clamp(start + Math.max(0, len), start, value.length());
+		String prefix = value.substring(0, start);
+		String suffix = value.substring(end);
+		String accepted = filterCandidate(prefix, text, suffix);
+		originalCursorPosition = start;
+		setTextInternal(prefix + accepted + suffix);
+		String updated = safeGetText();
+		int baseLen = Math.min(updated.length(), prefix.length() + suffix.length());
+		return Math.max(0, updated.length() - baseLen);
+	}
+
+	// Focus loss or empty preedit without active composition must not rewrite the field.
 	public void cancelComposition() {
-		if (preeditBegin) insertText("", 0, 0);
-	}
-
-	/*
-	 * position1 length1は下線と強調変換のため必須 position2 length2は意味をなしてない
-	 * positionの位置から文字数lengthの範囲という意味
-	 */
-	public void insertText(String aString, int position1, int length1) {//確定文字列 現状aString以外の引数は意味をなしてない
-		//ModLogger.debug("just comming:(\"" + aString + "\") now:(\"" + getText() + "\") length:" + length);
-		if (!preeditBegin && CocoaInput.config.isNativeCharTyped()) {
-			insertTextNative(aString);
+		if (!preeditBegin) {
+			clearState();
 			return;
 		}
-		beginInput();
-		preeditBegin = false;
-		cursorVisible = true;
-		replaceMarkedText("", originalCursorPosition, length);
-		length = 0;
-		this.setCursorPos(originalCursorPosition);
-		this.setSelectionPos(originalCursorPosition);
-		if (CocoaInput.config.isNativeCharTyped()) {
-			this.insertTextNative(aString);
-		} else {
-			this.insertTextEmurated(aString);
+		String value = safeGetText();
+		boolean matches = lastComposedSnapshot == null || value.equals(lastComposedSnapshot);
+		int savedStart = Math.clamp(originalCursorPosition, 0, value.length());
+		int savedLen = length;
+		clearState();
+		if (matches && savedLen > 0) {
+			replaceMarkedText("", savedStart, savedLen);
+			setCursorInternal(savedStart);
+			onCursorChanged();
 		}
+	}
+
+	public void insertText(String aString, int position1, int length1) {
+		String sanitized = TextSanitizer.sanitize(aString, allowNewlines());
+		String value = safeGetText();
+		syncWithExternalEdit(value);
+		if (preeditBegin) {
+			int savedStart = Math.clamp(originalCursorPosition, 0, value.length());
+			int savedLen = length;
+			clearState();
+			if (savedLen > 0) {
+				replaceMarkedText("", savedStart, savedLen);
+				setCursorInternal(savedStart);
+			}
+		} else {
+			clearState();
+			beginInput();
+		}
+		if (sanitized.isEmpty()) {
+			onCursorChanged();
+			return;
+		}
+		if (isNativeCharTyped()) {
+			insertTextNative(sanitized);
+		} else {
+			insertTextEmurated(sanitized);
+		}
+		onCursorChanged();
+	}
+
+	protected boolean isNativeCharTyped() {
+		return CocoaInput.config == null || CocoaInput.config.isNativeCharTyped();
+	}
+
+	protected boolean isAdvancedPreeditDraw() {
+		return CocoaInput.config == null || CocoaInput.config.isAdvancedPreeditDraw();
 	}
 
 	public void setMarkedText(String aString, int position1, int length1, int position2, int length2) {
+		String sanitized = TextSanitizer.sanitize(aString, allowNewlines());
+		if (sanitized.isEmpty()) {
+			cancelComposition();
+			return;
+		}
+		String value = safeGetText();
+		syncWithExternalEdit(value);
 		if (!preeditBegin) {
-			originalCursorPosition = this.getCursorPos();
+			originalCursorPosition = Math.clamp(getCursorPos(), 0, value.length());
 			preeditBegin = true;
 		}
-		int caretPosition;
-		boolean hasCaret;
-		String commitString;
-		if (allowTextDecoration != null && !allowTextDecoration.getAsBoolean()) {
-			hasCaret = false;
-			caretPosition = 0;
-			commitString = aString;
+		int insertedLen = replaceMarkedText(sanitized, originalCursorPosition, length);
+		length = insertedLen;
+		if (insertedLen == 0) {
+			clearState();
+			onCursorChanged();
+			return;
 		}
-		else if (CocoaInput.config.isAdvancedPreeditDraw()) {
-			//ModLogger.debug("PreeditFormatter.formatMarkedText(\"" + aString + "\", " + position1 + ", " + length1 + ")");
-			int max = aString.length();
-			int start = Math.clamp(position1, 0, max);
-			Tuple3<String, Integer, Boolean> formattedText = PreeditFormatter.formatMarkedText(aString,
-				start,
-				Math.clamp(length1, 0, max - start));
-			commitString = formattedText._1();
-			caretPosition = formattedText._2() + 4;//相対値
-			hasCaret = formattedText._3();
-		}
-		else {
-			hasCaret=true;
-			caretPosition=0;
-			commitString=PreeditFormatter.SECTION+"n"+aString+PreeditFormatter.SECTION+"r";
-		}
-		replaceMarkedText(commitString, originalCursorPosition, length);
-		length = commitString.length();
-		if (hasCaret) {
-			this.cursorVisible = true;
-			this.setCursorPos(originalCursorPosition + caretPosition);
-			this.setSelectionPos(originalCursorPosition + caretPosition);
+		int rawStart = Math.clamp(position1, 0, insertedLen);
+		int rawLen = Math.clamp(length1, 0, insertedLen - rawStart);
+		boolean allowDecor = allowTextDecoration == null || allowTextDecoration.getAsBoolean();
+		if (allowDecor && isAdvancedPreeditDraw()) {
+			clauseStart = rawStart;
+			clauseLength = rawLen;
+			caretOffset = rawLen > 0 ? rawStart : Math.clamp(position1, 0, insertedLen);
 		} else {
-			this.cursorVisible = false;
-			this.setCursorInvisible();
-			this.setCursorPos(originalCursorPosition);
-			this.setSelectionPos(originalCursorPosition);
-			//owner.selectionEnd=owner.cursorPosition;
+			clauseStart = 0;
+			clauseLength = 0;
+			caretOffset = insertedLen;
 		}
+		lastComposedSnapshot = safeGetText();
+		if (allowDecor) {
+			cursorVisible = rawLen == 0;
+			if (cursorVisible) {
+				setCursorInternal(originalCursorPosition + caretOffset);
+			} else {
+				setCursorInvisible();
+				setCursorInternal(originalCursorPosition + clauseStart);
+			}
+		} else {
+			cursorVisible = false;
+			setCursorInvisible();
+			setCursorInternal(originalCursorPosition + insertedLen);
+		}
+		onCursorChanged();
 	}
 
 	public abstract Rect getRect();
@@ -126,14 +250,14 @@ public abstract class IMEReceiver {
 	}
 
 	protected void insertTextEmurated(String aString) {
-		if (this.getCursorPos() <= this.getText().length()) {
-			replaceMarkedText(aString.substring(0, aString.length()), this.getCursorPos(), 0);
-		}
+		String value = safeGetText();
+		int pos = Math.clamp(getCursorPos(), 0, value.length());
+		int inserted = replaceMarkedText(aString, pos, 0);
 		length = 0;
-		this.setCursorPos(this.getCursorPos() + aString.length());
-		this.notifyParent(this.getText());
+		setCursorInternal(pos + inserted);
+		notifyParent(safeGetText());
 	}
 
 	protected void notifyParent(String text) {
-	};
+	}
 }

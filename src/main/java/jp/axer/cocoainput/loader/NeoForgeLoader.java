@@ -1,6 +1,7 @@
 package jp.axer.cocoainput.loader;
 
 import jp.axer.cocoainput.CocoaInput;
+import jp.axer.cocoainput.plugin.CocoaInputScreen;
 import jp.axer.cocoainput.util.ModLogger;
 import jp.axer.cocoainput.util.FCConfig;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -9,17 +10,18 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.loading.FMLPaths;
 
-@Mod("cocoainput")
-public class ForgeLoader {
+@Mod(value = "cocoainput", dist = Dist.CLIENT)
+public class NeoForgeLoader {
 	private CocoaInput instance;
 
-	public ForgeLoader(IEventBus modEventBus, ModContainer modContainer){
+	public NeoForgeLoader(IEventBus modEventBus, ModContainer modContainer){
 		modEventBus.addListener(this::setup);
 		NeoForge.EVENT_BUS.register(this);
 		IConfigScreenFactory configScreenFactory = (container, modListScreen) -> new FCConfig().getScreen(modListScreen);
@@ -41,6 +43,9 @@ public class ForgeLoader {
 	}
 	@SubscribeEvent
 	public void didChangeGui(ScreenEvent.Closing event) {
-		if (this.instance != null) this.instance.distributeScreen(event.getScreen());
+		if (event.getScreen() instanceof CocoaInputScreen screen) {
+			screen.cocoainput$onClose();
+		}
+		if (this.instance != null) this.instance.distributeScreen(null);
 	}
 }

@@ -2,5 +2,11 @@
 build/
 *.o
 *.so
+*.lib
+*.pdb
+*.exp
+*.dylib.dSYM/
 run/
 .idea/
+.vscode/
+.DS_Store

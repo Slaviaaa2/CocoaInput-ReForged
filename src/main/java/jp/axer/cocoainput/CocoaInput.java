@@ -72,28 +72,30 @@ public class CocoaInput {
 	}
 
 	public static void copyLibrary(String libraryName, String libraryPath) throws IOException {
-		InputStream libFile;
-		if (zipsource == null) {//Fabric case
-			libFile = CocoaInput.class.getResourceAsStream("/" + libraryPath);
-		} else {
-			try {//Modファイルを検出し、jar内からライブラリを取り出す
-				ZipFile jarfile = new ZipFile(CocoaInput.zipsource);
-				libFile = jarfile.getInputStream(new ZipEntry(libraryPath));
-			} catch (FileNotFoundException e) {//存在しない場合はデバッグモードであるのでクラスパスからライブラリを取り出す
-				ModLogger.log("Couldn't get library path. Is this debug mode?'");
-				libFile = ClassLoader.getSystemResourceAsStream(libraryPath);
-			}
-		}
 		Minecraft mc = Minecraft.getInstance();
-		String nativeDirString = mc.gameDirectory.getAbsolutePath().concat("/native");
-		File nativeDir = new File(nativeDirString);
-		File copyLibFile = new File(nativeDirString.concat("/" + libraryName));
-		try {
-			nativeDir.mkdir();
-			FileOutputStream fos = new FileOutputStream(copyLibFile);
-			copyLibFile.createNewFile();
-			IOUtils.copy(libFile, fos);
-			fos.close();
+		File nativeDir = new File(mc.gameDirectory, "native");
+		File copyLibFile = new File(nativeDir, libraryName);
+		nativeDir.mkdirs();
+
+		try (InputStream direct = CocoaInput.class.getResourceAsStream("/" + libraryPath)) {
+			if (direct != null) {
+				try (FileOutputStream fos = new FileOutputStream(copyLibFile)) {
+					IOUtils.copy(direct, fos);
+				}
+			} else if (zipsource != null) {
+				try (ZipFile jarfile = new ZipFile(CocoaInput.zipsource)) {
+					ZipEntry entry = jarfile.getEntry(libraryPath);
+					if (entry == null) {
+						throw new FileNotFoundException("Native library not found in jar: " + libraryPath);
+					}
+					try (InputStream libFile = jarfile.getInputStream(entry);
+						 FileOutputStream fos = new FileOutputStream(copyLibFile)) {
+						IOUtils.copy(libFile, fos);
+					}
+				}
+			} else {
+				throw new FileNotFoundException("Native library not found on classpath: " + libraryPath);
+			}
 		} catch (IOException e1) {
 			ModLogger.error("Attempted to copy library to ./native/" + libraryName + " but failed.");
 			throw e1;

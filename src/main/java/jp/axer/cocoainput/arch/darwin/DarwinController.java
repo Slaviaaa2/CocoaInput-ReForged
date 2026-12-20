@@ -1,15 +1,16 @@
 package jp.axer.cocoainput.arch.darwin;
 
-import java.lang.reflect.Field;
-
 import jp.axer.cocoainput.CocoaInput;
 import jp.axer.cocoainput.plugin.CocoaInputController;
+import jp.axer.cocoainput.plugin.CocoaInputScreen;
 import jp.axer.cocoainput.plugin.IMEOperator;
 import jp.axer.cocoainput.plugin.IMEReceiver;
 import jp.axer.cocoainput.util.ModLogger;
 import net.minecraft.client.gui.screens.Screen;
 
 public class DarwinController implements CocoaInputController {
+    static volatile DarwinIMEOperator focusedOperator = null;
+
     public DarwinController() throws Exception {
         CocoaInput.copyLibrary("libcocoainput.dylib", "darwin/libcocoainput.dylib");
         Handle.INSTANCE.initialize(CallbackFunction.Func_log, CallbackFunction.Func_error, CallbackFunction.Func_debug);
@@ -21,16 +22,15 @@ public class DarwinController implements CocoaInputController {
         return new DarwinIMEOperator(ime);
     }
 
-
-	@Override
-	public void screenOpenNotify(Screen gui) {
-	        try {
-	            Field wrapper = gui.getClass().getField("wrapper");
-	            wrapper.setAccessible(true);
-	            if (wrapper.get(gui) instanceof IMEReceiver)
-	                return;
-	        } catch (Exception e) {/* relax */}
-	        Handle.INSTANCE.refreshInstance();//GUIの切り替えでIMの使用をoffにする
-
-	}
+    @Override
+    public void screenOpenNotify(Screen gui) {
+        if (gui instanceof CocoaInputScreen screen && screen.cocoainput$getReceiver() != null) {
+            return;
+        }
+        // Do not call refreshInstance(): it drops persistent widgets (e.g. EMI search) from the native map.
+        DarwinIMEOperator current = focusedOperator;
+        if (current != null) {
+            current.setFocused(false);
+        }
+    }
 }

@@ -1,9 +1,0 @@
-{
-	"package":"jp.axer.cocoainput.mixin",
-	"mixins":[
-		"EditBoxMixin",
-		"AbstractSignEditScreenMixin",
-		"BookEditScreenMixin"
-	],
-	"required":true
-}

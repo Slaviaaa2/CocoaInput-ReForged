@@ -1,49 +1,70 @@
 package jp.axer.cocoainput.arch.x11;
 
 import java.io.IOException;
-import java.lang.reflect.Field;
-
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.glfw.GLFWNativeX11;
-
+import java.util.concurrent.atomic.AtomicInteger;
 import com.sun.jna.WString;
-
 import jp.axer.cocoainput.CocoaInput;
 import jp.axer.cocoainput.plugin.CocoaInputController;
+import jp.axer.cocoainput.plugin.CocoaInputScreen;
 import jp.axer.cocoainput.plugin.IMEOperator;
 import jp.axer.cocoainput.plugin.IMEReceiver;
 import jp.axer.cocoainput.util.Rect;
+import jp.axer.cocoainput.util.XimPatch;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWNativeX11;
 
 public class X11Controller implements CocoaInputController {
+	static volatile X11IMEOperator focusedOperator = null;
+	private static final StringBuilder preeditBuffer = new StringBuilder();
+	private static final AtomicInteger preeditGen = new AtomicInteger();
+	private static final AtomicInteger commitGen = new AtomicInteger();
 
-	static X11IMEOperator focusedOperator = null;
+	/** Applies XIM incremental PreeditDraw patches to a StringBuilder safely. */
+	public static String applyXimPatch(StringBuilder buf, int chgFirst, int chgLength, String text) {
+		return XimPatch.apply(buf, chgFirst, chgLength, text);
+	}
 
 	Handle.DrawCallback c_draw = new Handle.DrawCallback() {
+		@Override
 		public void invoke(int caret, int chg_first, int chg_length, short length, boolean iswstring,
 				String rawstring, WString rawwstring, int primary, int secondary, int tertiary) {
-			// PreeditDraw can be called synchronously inside XUnsetICFocus.
-			// Never make another XIM call or log the user's composition here.
 			X11IMEOperator target = focusedOperator;
 			if (target == null) return;
-			String text = iswstring && rawwstring != null ? rawwstring.toString() : rawstring;
-			target.owner.setMarkedText(text == null ? "" : text, caret, tertiary - secondary, 0, 0);
+			// Copy native string contents before returning from XIM callback.
+			String chunk = iswstring && rawwstring != null ? rawwstring.toString() : rawstring;
+			if (chunk == null) chunk = "";
+			if (length > 0 && chunk.length() > length) {
+				chunk = chunk.substring(0, length);
+			}
+			final String patch = chunk;
+			final int clauseStart = Math.max(0, secondary);
+			final int clauseLen = Math.max(0, tertiary - secondary);
+			preeditGen.incrementAndGet();
+			Minecraft.getInstance().execute(() -> {
+				if (focusedOperator != target) return;
+				String full = applyXimPatch(preeditBuffer, chg_first, chg_length, patch);
+				if (full.isEmpty()) {
+					preeditBuffer.setLength(0);
+					target.owner.cancelComposition();
+				} else {
+					int pos = clauseLen > 0 ? Math.clamp(clauseStart, 0, full.length()) : Math.clamp(caret, 0, full.length());
+					target.owner.setMarkedText(full, pos, clauseLen, 0, 0);
+					updateCursorLocation(target.owner);
+				}
+			});
 		}
 	};
 
 	private static int[] cursorLocation(IMEReceiver receiver) {
-		if (receiver == null) {
-			return new int[] { 0, 0 };
-		}
+		if (receiver == null) return new int[] { 0, 0 };
 		Rect rect = receiver.getRect();
-		if (rect == null) {
-			return new int[] { 0, 0 };
-		}
+		if (rect == null) return new int[] { 0, 0 };
 		double scale = CocoaInput.getScreenScaledFactor();
 		return new int[] {
-				(int) Math.round(rect.getX() * scale),
-				(int) Math.round(rect.getY() * scale)
+			(int) Math.round(rect.getX() * scale),
+			(int) Math.round(rect.getY() * scale)
 		};
 	}
 
@@ -52,26 +73,42 @@ public class X11Controller implements CocoaInputController {
 		Handle.INSTANCE.set_cursor_position(point[0], point[1]);
 	}
 
-	Handle.DoneCallback c_done = new Handle.DoneCallback() {
-		public void invoke() {
+	static void clearPreeditBuffer() {
+		preeditBuffer.setLength(0);
+		preeditGen.incrementAndGet();
+	}
 
-			// Fcitx5 can send PreeditDone immediately before the commit event.
-			// Do not clear the marked text here; the commit callback owns that
-			// replacement and clearing it would discard the committed text.
+	Handle.DoneCallback c_done = new Handle.DoneCallback() {
+		@Override
+		public void invoke() {
+			final X11IMEOperator target = focusedOperator;
+			if (target == null) return;
+			final int donePreeditGen = preeditGen.get();
+			final int doneCommitGen = commitGen.get();
+			// Defer one tick so Fcitx5's post-PreeditDone commit runs first;
+			// Escape/cancel/auto-EN-switch without a commit clears cleanly.
+			Minecraft mc = Minecraft.getInstance();
+			mc.execute(() -> mc.execute(() -> {
+				if (focusedOperator == target && preeditGen.get() == donePreeditGen && commitGen.get() == doneCommitGen) {
+					preeditBuffer.setLength(0);
+					target.owner.cancelComposition();
+				}
+			}));
 		}
 	};
 
 	private static void setupKeyboardEvent() {
 		Minecraft mc = Minecraft.getInstance();
-		GLFW.glfwSetCharModsCallback(window, (p_228000_1_, p_228000_3_, p_228000_4_) -> {
-			Minecraft.getInstance().execute(() -> {
-				if (X11Controller.focusedOperator != null) {
-
-					X11Controller.focusedOperator.owner.insertText(String.valueOf(Character.toChars(p_228000_3_)), 0,
-							0);
-
+		GLFW.glfwSetCharModsCallback(window, (win, codepoint, mods) -> {
+			final String ch = String.valueOf(Character.toChars(codepoint));
+			commitGen.incrementAndGet();
+			mc.execute(() -> {
+				X11IMEOperator target = X11Controller.focusedOperator;
+				if (target != null) {
+					preeditBuffer.setLength(0);
+					target.owner.insertText(ch, 0, 0);
 				} else {
-					mc.keyboardHandler.charTyped(p_228000_1_, p_228000_3_, p_228000_4_);
+					mc.keyboardHandler.charTyped(win, codepoint, mods);
 				}
 			});
 		});
@@ -80,7 +117,6 @@ public class X11Controller implements CocoaInputController {
 	private static final long window = Minecraft.getInstance().getWindow().getWindow();
 
 	public X11Controller() throws IOException {
-
 		if (GLFWNativeX11.glfwGetX11Display() == 0L) {
 			throw new IOException("No X11 display");
 		}
@@ -97,7 +133,6 @@ public class X11Controller implements CocoaInputController {
 		Handle.INSTANCE.set_focus(0);
 		Logger.log("Finished clang initializer");
 		Logger.log("X11Controller finished initialize");
-
 	}
 
 	@Override
@@ -107,17 +142,13 @@ public class X11Controller implements CocoaInputController {
 
 	@Override
 	public void screenOpenNotify(Screen gui) {
-		try {
-			Field wrapper = gui.getClass().getField("wrapper");
-			wrapper.setAccessible(true);
-			if (wrapper.get(gui) instanceof IMEReceiver)
-				return;
-		} catch (Exception e) {
-			/* relax */}
-		if (X11Controller.focusedOperator != null) {
-			X11Controller.focusedOperator.setFocused(false);
+		if (gui instanceof CocoaInputScreen screen && screen.cocoainput$getReceiver() != null) {
+			return;
+		}
+		X11IMEOperator current = X11Controller.focusedOperator;
+		if (current != null) {
+			current.setFocused(false);
 			X11Controller.focusedOperator = null;
 		}
 	}
-
 }
