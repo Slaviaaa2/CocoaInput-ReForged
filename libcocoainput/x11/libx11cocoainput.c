@@ -176,6 +176,82 @@ XIC inactiveic; //IMが無効なIC
 
 
 
+// The input method server can go away at any time (restarting Fcitx is enough). Xlib then reports every context as
+// destroyed, and using one afterwards crashes. GLFW reopens the method when a server returns and stores a new context
+// in its window; adopt() builds ours from that one.
+static void contextDestroyed(XIC ic, XPointer clientData, XPointer callData){
+	if (x11c && (x11c->ic == activeic || x11c->ic == inactiveic)) x11c->ic = NULL;
+	if (activeic && javaDone) javaDone(); // whatever was being composed is lost
+	activeic = NULL;
+	inactiveic = NULL;
+	xim = NULL;
+}
+
+static XIMCallback destroyed;
+
+// Creates our two contexts from the one GLFW made and puts the inactive one in its place.
+static int adopt(){
+	XIC ic = x11c->ic;
+	xim = XIMOfIC(ic);
+	if (!xim) {
+		CIError("GLFW did not create an XIM (check XMODIFIERS and Fcitx5)");
+		return 0;
+	}
+	CILog("XIM mem address:%p",xim);
+	destroyed.client_data = NULL;
+	destroyed.callback = (XIMProc)contextDestroyed;
+	XIC plain = XCreateIC(
+                xim,
+                XNClientWindow,
+                xwindow,
+                XNFocusWindow,
+                xwindow,
+                XNInputStyle,
+                XIMPreeditNone|XIMStatusNone,
+                XNDestroyCallback,
+                &destroyed,
+                NULL);
+	XVaNestedList preedit = preeditCallbacksList();
+	XVaNestedList status = statusCallbacksList();
+	XIC composing = XCreateIC(
+                xim,
+                XNClientWindow,
+                xwindow,
+                XNFocusWindow,
+                xwindow,
+                XNInputStyle,
+                XIMPreeditCallbacks|XIMStatusCallbacks,
+                XNPreeditAttributes,
+                preedit,
+                XNStatusAttributes,
+                status,
+                XNDestroyCallback,
+                &destroyed,
+                NULL);
+	XFree(preedit);
+	XFree(status);
+	if (!plain || !composing) {
+		CIError("Could not create the XIM input contexts");
+		if (composing) XDestroyIC(composing);
+		if (plain) XDestroyIC(plain);
+		return 0;
+	}
+	inactiveic = plain;
+	activeic = composing;
+	XUnsetICFocus(activeic);
+	XSetICFocus(inactiveic);
+	XDestroyIC(ic);
+	x11c->ic = inactiveic;
+	CILog("Created activeic:%p inactiveic:%p", activeic, inactiveic);
+	return 1;
+}
+
+// False while there is no input method to talk to.
+static int ready(){
+	if (activeic) return 1;
+	return x11c && x11c->ic && adopt();
+}
+
 int initialize(
 	long waddr,
 	long xw,
@@ -208,60 +284,14 @@ int initialize(
 		return 0;
 	}
 	CILog("XIC mem address:%p",x11c->ic);
-	xim = XIMOfIC(ic);
-	if (!xim) {
-		CIError("GLFW did not create an XIM (check XMODIFIERS and Fcitx5)");
-		return 0;
-	}
-	CILog("XIM mem address:%p",xim);
 	xwindow=xw;
-	inactiveic = XCreateIC(
-                xim,
-                XNClientWindow,
-                (Window)xwindow,
-                XNFocusWindow,
-                (Window)xwindow,
-                XNInputStyle,
-                XIMPreeditNone|XIMStatusNone,
-                NULL);
-	CILog("Created inactiveic(%p)-> default", inactiveic);
-	XVaNestedList preedit = preeditCallbacksList();
-	XVaNestedList status = statusCallbacksList();
-	activeic = XCreateIC(
-                xim,
-                XNClientWindow,
-                xwindow,
-                XNFocusWindow,
-                xwindow,
-                XNInputStyle,
-                XIMPreeditCallbacks|XIMStatusCallbacks,
-                //XIMPreeditNothing|XIMStatusNothing,
-                XNPreeditAttributes,
-                preedit,
-                XNStatusAttributes,
-                status,
-                NULL);
-	CILog("Created activeic:%p", activeic);
-	XFree(preedit);
-	XFree(status);
-	if (!inactiveic || !activeic) {
-		CIError("Could not create the XIM input contexts");
-		if (activeic) XDestroyIC(activeic);
-		if (inactiveic) XDestroyIC(inactiveic);
-		return 0;
-	}
-	XSetICFocus(inactiveic);
-	if (activeic) XUnsetICFocus(activeic);
-	CILog("Completed ic focus");
-	XDestroyIC(x11c->ic);
-	x11c->ic = inactiveic;
-	CILog("Destroyed glfw ic");
+	if (!adopt()) return 0;
 	CILog("CocoaInput X11 initializer done!");
 	return 1;
 }
 
 void set_focus(int flag){
-	if (!x11c || !inactiveic) return;
+	if (!ready()) return;
 	XIC next = flag ? activeic : inactiveic;
 	if (!next || next == x11c->ic) return;
 	XUnsetICFocus(x11c->ic);
@@ -272,7 +302,7 @@ void set_focus(int flag){
 void set_cursor_position(int x, int y){
 	cursor_x = x;
 	cursor_y = y;
-	if (!activeic) return;
+	if (!ready()) return;
 	XPoint place = { (short)x, (short)y };
 	XVaNestedList attr = XVaCreateNestedList(0, XNSpotLocation, &place, NULL);
 	if (!attr) return;
